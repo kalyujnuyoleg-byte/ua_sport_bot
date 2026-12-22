@@ -1,21 +1,46 @@
-# Список RSS-стрічок. Один рядок = одна стрічка.
-# Формат:  URL
-#   або:   URL | слово1, слово2, ...
-# Якщо після "|" вказано слова — публікуються лише новини, де є хоча б одне з них
-# (потрібно для загальних новинних стрічок, щоб відсікти не-спорт).
-# Рядки з # ігноруються.
+name: Ukrainian sport news bot
 
-# --- Спортивні стрічки (без фільтра) -----------------------------------------
-# Знайдено в каталозі RSS-рідера Feeder, там позначена як робоча.
-http://football.ua/rss2.ashx
+on:
+  schedule:
+    - cron: "*/15 * * * *"   # кожні 15 хвилин (GitHub може запізнюватись)
+  workflow_dispatch: {}        # ручний запуск з вкладки Actions
 
-# --- Загальні стрічки зі спортивним фільтром ---------------------------------
-# Знайдено в каталозі RSS-рідера Feeder, там позначені як робочі.
-https://tsn.ua/rss/full.rss | футбол, спорт, чемпіонат, збірна, динамо, олімп, теніс, бокс, усик, уєфа, уефа, ліга чемпіонів, матч, турнір, медал, баскетбол, волейбол, біатлон, хокей, гімнаст, легкоатлет, ufc, мма
-https://suspilne.media/rss/all.rss | футбол, спорт, чемпіонат, збірна, динамо, олімп, теніс, бокс, усик, уєфа, уефа, ліга чемпіонів, матч, турнір, медал, баскетбол, волейбол, біатлон, хокей, гімнаст, легкоатлет, ufc, мма
+permissions:
+  contents: write              # щоб зберігати seen.json у репозиторії
 
-# --- Кандидати: адреси НЕ перевірені, спершу запустіть `python bot.py --check` -
-# Розкоментуйте, якщо у --check стрічка позначена [OK].
-# https://sport.ua/rss
-# https://champion.com.ua/rss/
-# https://unn.ua/rss/news_uk.xml | футбол, спорт, чемпіонат, збірна, олімп, теніс, бокс, усик, уєфа, уефа
+concurrency:
+  group: ua-sport-bot
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run bot
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          # необов'язково: якісніший переклад через Claude (секрет ANTHROPIC_API_KEY)
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MAX_POSTS_PER_RUN: "5"
+          MAX_AGE_HOURS: "24"
+        run: python bot.py
+
+      - name: Save state
+        if: always()
+        run: |
+          if [ -f seen.json ] && [ -n "$(git status --porcelain seen.json)" ]; then
+            git config user.name "sport-news-bot"
+            git config user.email "sport-news-bot@users.noreply.github.com"
+            git add seen.json
+            git commit -m "update seen.json"
+            git pull --rebase origin "${GITHUB_REF_NAME}" || true
+            git push
+          fi
